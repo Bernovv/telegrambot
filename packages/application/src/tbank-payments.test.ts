@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ConfirmPaymentService } from "./payment-confirmation.js";
 import {
+  buildTBankReceipt,
   HandleTBankPaymentWebhookService,
   InitializeTelegramTBankPaymentService,
   type ExternalPaymentInitializer,
@@ -70,6 +71,66 @@ describe("InitializeTelegramTBankPaymentService", () => {
       uncertain: true,
       failedAt: requestedAt
     }]);
+  });
+});
+
+describe("buildTBankReceipt", () => {
+  const settings = {
+    taxation: "usn_income" as const,
+    vat: "none" as const,
+    ffdVersion: "1.05" as const,
+    fallbackEmail: "kassa@example.test"
+  };
+
+  it("itemizes the order when its lines add up to the payment", () => {
+    assert.deepEqual(buildTBankReceipt(attempt, settings), {
+      email: null,
+      phone: "+79990001122",
+      taxation: "usn_income",
+      vat: "none",
+      ffdVersion: "1.05",
+      items: [{
+        name: "Стандарт — Бизнес-Пикник",
+        priceKopecks: 119_500n,
+        quantity: 2,
+        amountKopecks: 239_000n
+      }]
+    });
+  });
+
+  it("falls back to one line for the whole amount and names a course plainly", () => {
+    const receipt = buildTBankReceipt({
+      ...attempt,
+      eventTitle: "Опора",
+      eventFormat: "course",
+      customerPhone: null,
+      amountKopecks: "200000",
+      lines: [{
+        title: "Курс",
+        quantity: 1,
+        unitPriceKopecks: "239000",
+        lineTotalKopecks: "239000"
+      }]
+    }, settings);
+
+    assert.equal(receipt?.email, "kassa@example.test");
+    assert.equal(receipt?.phone, null);
+    assert.deepEqual(receipt?.items, [{
+      name: "Онлайн-курс «Опора»",
+      priceKopecks: 200_000n,
+      quantity: 1,
+      amountKopecks: 200_000n
+    }]);
+  });
+
+  it("returns null when the receipt cannot reach anybody", () => {
+    assert.equal(
+      buildTBankReceipt(
+        { ...attempt, customerPhone: null },
+        { ...settings, fallbackEmail: null }
+      ),
+      null
+    );
   });
 });
 
@@ -279,7 +340,16 @@ const attempt: PreparedTBankPaymentAttempt = {
   amountKopecks: "239000",
   currency: "RUB",
   description: "Билет BP-000001",
-  paymentUrl: null
+  paymentUrl: null,
+  eventTitle: "Бизнес-Пикник",
+  eventFormat: "offsite",
+  customerPhone: "+79990001122",
+  lines: [{
+    title: "Стандарт",
+    quantity: 2,
+    unitPriceKopecks: "119500",
+    lineTotalKopecks: "239000"
+  }]
 };
 
 const command = {

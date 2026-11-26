@@ -567,7 +567,8 @@ export async function bootstrapApi(env: NodeJS.ProcessEnv = process.env): Promis
                 notificationUrl: config.tbankPayments.notificationUrl,
                 successUrl: config.tbankPayments.successUrl,
                 failUrl: config.tbankPayments.failUrl
-              }
+              },
+              config.tbankPayments.receipt ?? undefined
             ),
             webhook: new HandleTBankPaymentWebhookService(
               paymentPersistence.webhookRepository,

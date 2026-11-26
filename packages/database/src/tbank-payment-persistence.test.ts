@@ -40,6 +40,8 @@ describe("PostgreSQL T-Bank payment persistence", () => {
     if (prepared.status === "created") {
       assert.equal(prepared.attempt.merchantOrderId, "tb_019c01234567789abcdef0123456789a_1");
       assert.equal(prepared.attempt.amountKopecks, "239000");
+      assert.equal(prepared.attempt.description, "Билет BP-20260724-001");
+      assert.equal(prepared.attempt.customerPhone, "+79990001122");
     }
     assert.match(findQuery(connection, "from public.orders orders").text, /for update of orders/);
     assert.equal(
@@ -52,6 +54,48 @@ describe("PostgreSQL T-Bank payment persistence", () => {
       `tbank_payment_started:${ATTEMPT_ID}`
     );
     assert.equal(connection.queries.at(-1)?.text, "commit");
+  });
+
+  it("names a course in the payment form and passes order lines for the receipt", async () => {
+    const connection = new FakeConnection((text) => {
+      if (text.includes("from public.orders orders")) {
+        return rows([{ ...orderRow, event_title: "Опора", event_format: "course" }]);
+      }
+      if (text.includes("from public.order_items item")) {
+        return rows([{
+          title: "Курс",
+          quantity: 1,
+          unit_price_kopecks: "239000",
+          line_total_kopecks: "239000"
+        }]);
+      }
+      if (text.includes("from public.payment_attempts") && text.includes("limit 1")) {
+        return rows([]);
+      }
+      return affected();
+    });
+    const persistence = createTBankPaymentPersistence(
+      new FakePool(connection),
+      idGenerator
+    );
+
+    const prepared = await persistence.initializationRepository.prepare({
+      channel: "telegram" as const,
+      publicOrderTokenHash: "a".repeat(64),
+      senderExternalUserId: "777",
+      requestedAt
+    });
+
+    assert.equal(prepared.status, "created");
+    if (prepared.status === "created") {
+      assert.equal(prepared.attempt.description, "Курс «Опора», заказ BP-20260724-001");
+      assert.deepEqual(prepared.attempt.lines, [{
+        title: "Курс",
+        quantity: 1,
+        unitPriceKopecks: "239000",
+        lineTotalKopecks: "239000"
+      }]);
+    }
   });
 
   it("reuses a pending URL while the order remains in payment processing", async () => {
@@ -209,7 +253,10 @@ const orderRow = {
   expires_at: new Date("2026-07-24T13:30:00.000Z"),
   item_count: "1",
   active_reservation_count: "1",
-  unexpired_reservation_count: "1"
+  unexpired_reservation_count: "1",
+  event_title: "Бизнес-Пикник",
+  event_format: "offsite",
+  customer_phone: "+79990001122"
 };
 
 const webhookAttempt = {

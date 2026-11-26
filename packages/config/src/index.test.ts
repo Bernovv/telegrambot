@@ -117,7 +117,37 @@ describe("loadTelegramBotConfig", () => {
       assert.equal(config.tbankPayments.apiBaseUrl, "https://rest-api-test.tinkoff.ru/v2");
       assert.equal(config.tbankPayments.payType, "O");
       assert.equal(config.tbankPayments.timeoutMs, 8_000);
+      assert.equal(config.tbankPayments.receipt, null);
     }
+  });
+
+  it("turns the receipt on with a taxation system and validates its values", () => {
+    const config = loadTelegramBotConfig(tbankEnvironment({
+      TBANK_RECEIPT_TAXATION: "usn_income",
+      TBANK_RECEIPT_FFD_VERSION: "1.2",
+      TBANK_RECEIPT_EMAIL: "kassa@example.test"
+    }));
+
+    assert.equal(config.tbankPayments.enabled, true);
+    if (config.tbankPayments.enabled) {
+      assert.deepEqual(config.tbankPayments.receipt, {
+        taxation: "usn_income",
+        vat: "none",
+        ffdVersion: "1.2",
+        fallbackEmail: "kassa@example.test"
+      });
+    }
+    assert.throws(
+      () => loadTelegramBotConfig(tbankEnvironment({ TBANK_RECEIPT_TAXATION: "usn" })),
+      /TBANK_RECEIPT_TAXATION/
+    );
+    assert.throws(
+      () => loadTelegramBotConfig(tbankEnvironment({
+        TBANK_RECEIPT_TAXATION: "osn",
+        TBANK_RECEIPT_VAT: "vat18"
+      })),
+      /TBANK_RECEIPT_VAT/
+    );
   });
 });
 

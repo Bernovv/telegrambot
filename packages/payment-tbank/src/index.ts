@@ -24,6 +24,49 @@ export type TBankPaymentStatus =
   | "PARTIAL_REFUNDED"
   | "REFUNDED";
 
+export type TBankReceiptTaxation =
+  | "osn"
+  | "usn_income"
+  | "usn_income_outcome"
+  | "envd"
+  | "esn"
+  | "patent";
+
+export type TBankReceiptVat =
+  | "none"
+  | "vat0"
+  | "vat5"
+  | "vat7"
+  | "vat10"
+  | "vat20"
+  | "vat22"
+  | "vat105"
+  | "vat107"
+  | "vat110"
+  | "vat120"
+  | "vat122";
+
+export interface TBankReceiptItem {
+  readonly name: string;
+  readonly priceKopecks: bigint;
+  readonly quantity: number;
+  readonly amountKopecks: bigint;
+}
+
+/**
+ * Чек по 54-ФЗ. Если к терминалу подключена касса, Init без Receipt она может отклонить.
+ * Чек уходит покупателю на почту или телефон — хотя бы одно из двух обязательно. Сумма позиций
+ * должна совпасть с Amount платежа до копейки, иначе Т-Банк откажет.
+ */
+export interface TBankReceipt {
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly taxation: TBankReceiptTaxation;
+  readonly vat: TBankReceiptVat;
+  readonly ffdVersion: "1.05" | "1.2";
+  readonly items: readonly TBankReceiptItem[];
+}
+
 export interface InitializePayment {
   readonly merchantOrderId: string;
   readonly amountKopecks: bigint;
@@ -32,6 +75,7 @@ export interface InitializePayment {
   readonly successUrl: string;
   readonly failUrl: string;
   readonly payType: "O";
+  readonly receipt?: TBankReceipt;
 }
 
 export type PaymentInitialization =
@@ -159,9 +203,12 @@ implements PaymentProvider, TBankOrderStateProvider, TBankRefundProvider {
       SuccessURL: input.successUrl,
       FailURL: input.failUrl
     };
+    // Receipt — вложенный объект: в подпись он не входит по правилам Т-Банка, поэтому
+    // добавляется в тело уже после расчёта Token.
     const body = {
       ...bodyWithoutToken,
-      Token: createTBankToken(bodyWithoutToken, this.password)
+      Token: createTBankToken(bodyWithoutToken, this.password),
+      ...(input.receipt ? { Receipt: receiptBody(input.receipt) } : {})
     };
 
     let response: Response;
@@ -551,6 +598,65 @@ function validateInitialization(input: InitializePayment): void {
   validateHttpsUrl(input.notificationUrl, 250, "notification");
   validateHttpsUrl(input.successUrl, 250, "success");
   validateHttpsUrl(input.failUrl, 250, "failure");
+  if (input.receipt) {
+    validateReceipt(input.receipt, input.amountKopecks);
+  }
+}
+
+function validateReceipt(receipt: TBankReceipt, amountKopecks: bigint): void {
+  if (!receipt.email && !receipt.phone) {
+    throw new Error("T-Bank receipt needs the buyer's email or phone");
+  }
+  if (receipt.phone !== null && !/^\+\d{10,15}$/.test(receipt.phone)) {
+    throw new Error("T-Bank receipt phone is invalid");
+  }
+  if (
+    receipt.email !== null
+    && (receipt.email.length > 64 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receipt.email))
+  ) {
+    throw new Error("T-Bank receipt email is invalid");
+  }
+  if (receipt.items.length === 0 || receipt.items.length > 100) {
+    throw new Error("T-Bank receipt must contain between 1 and 100 items");
+  }
+  let total = 0n;
+  for (const item of receipt.items) {
+    if (
+      !item.name.trim()
+      || item.name.length > 128
+      || !Number.isSafeInteger(item.quantity)
+      || item.quantity < 1
+      || item.quantity > 99_999
+      || item.priceKopecks < 0n
+      || item.amountKopecks !== item.priceKopecks * BigInt(item.quantity)
+    ) {
+      throw new Error("T-Bank receipt item is invalid");
+    }
+    total += item.amountKopecks;
+  }
+  if (total !== amountKopecks) {
+    throw new Error("T-Bank receipt total does not match the payment amount");
+  }
+}
+
+function receiptBody(receipt: TBankReceipt): Record<string, unknown> {
+  const ffd12 = receipt.ffdVersion === "1.2";
+  return {
+    ...(receipt.email ? { Email: receipt.email } : {}),
+    ...(receipt.phone ? { Phone: receipt.phone } : {}),
+    Taxation: receipt.taxation,
+    ...(ffd12 ? { FfdVersion: "1.2" } : {}),
+    Items: receipt.items.map((item) => ({
+      Name: item.name,
+      Price: Number(item.priceKopecks),
+      Quantity: item.quantity,
+      Amount: Number(item.amountKopecks),
+      Tax: receipt.vat,
+      PaymentMethod: "full_payment",
+      PaymentObject: "service",
+      ...(ffd12 ? { MeasurementUnit: "шт" } : {})
+    }))
+  };
 }
 
 function validateRefund(input: RefundTBankPayment): void {

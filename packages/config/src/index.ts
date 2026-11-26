@@ -22,7 +22,34 @@ export type TBankPaymentsConfig =
       readonly failUrl: string;
       readonly payType: "O";
       readonly timeoutMs: number;
+      /** Касса. null — чек в Init не передаётся. */
+      readonly receipt: TBankReceiptConfig | null;
     };
+
+export interface TBankReceiptConfig {
+  readonly taxation:
+    | "osn"
+    | "usn_income"
+    | "usn_income_outcome"
+    | "envd"
+    | "esn"
+    | "patent";
+  readonly vat:
+    | "none"
+    | "vat0"
+    | "vat5"
+    | "vat7"
+    | "vat10"
+    | "vat20"
+    | "vat22"
+    | "vat105"
+    | "vat107"
+    | "vat110"
+    | "vat120"
+    | "vat122";
+  readonly ffdVersion: "1.05" | "1.2";
+  readonly fallbackEmail: string | null;
+}
 
 export interface TelegramBotConfig extends AppConfig {
   readonly telegramBotToken: string;
@@ -1715,8 +1742,71 @@ function loadTBankPaymentsConfig(
       "TBANK_HTTP_TIMEOUT_MS",
       1_000,
       30_000
-    )
+    ),
+    receipt: loadTBankReceiptConfig(env)
   };
+}
+
+const TBANK_RECEIPT_TAXATIONS = [
+  "osn",
+  "usn_income",
+  "usn_income_outcome",
+  "envd",
+  "esn",
+  "patent"
+] as const;
+
+const TBANK_RECEIPT_VATS = [
+  "none",
+  "vat0",
+  "vat5",
+  "vat7",
+  "vat10",
+  "vat20",
+  "vat22",
+  "vat105",
+  "vat107",
+  "vat110",
+  "vat120",
+  "vat122"
+] as const;
+
+/**
+ * Чек включается заданной системой налогообложения: без неё Init уходит без Receipt, как
+ * раньше. Значения берутся из настроек кассы в кабинете Т-Банка, а не угадываются — неверная
+ * ставка НДС в чеке это ошибка в налоговой отчётности, а не в коде.
+ */
+function loadTBankReceiptConfig(env: NodeJS.ProcessEnv): TBankReceiptConfig | null {
+  const taxation = env.TBANK_RECEIPT_TAXATION?.trim() ?? "";
+  if (!taxation) {
+    return null;
+  }
+  const vat = env.TBANK_RECEIPT_VAT?.trim() || "none";
+  const ffdVersion = env.TBANK_RECEIPT_FFD_VERSION?.trim() || "1.05";
+  const fallbackEmail = env.TBANK_RECEIPT_EMAIL?.trim() || null;
+  if (!isOneOf(TBANK_RECEIPT_TAXATIONS, taxation)) {
+    throw new Error(`TBANK_RECEIPT_TAXATION must be one of: ${TBANK_RECEIPT_TAXATIONS.join(", ")}`);
+  }
+  if (!isOneOf(TBANK_RECEIPT_VATS, vat)) {
+    throw new Error(`TBANK_RECEIPT_VAT must be one of: ${TBANK_RECEIPT_VATS.join(", ")}`);
+  }
+  if (ffdVersion !== "1.05" && ffdVersion !== "1.2") {
+    throw new Error("TBANK_RECEIPT_FFD_VERSION must be 1.05 or 1.2");
+  }
+  if (
+    fallbackEmail !== null
+    && (fallbackEmail.length > 64 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fallbackEmail))
+  ) {
+    throw new Error("TBANK_RECEIPT_EMAIL must be an email address");
+  }
+  return { taxation, vat, ffdVersion, fallbackEmail };
+}
+
+function isOneOf<const T extends readonly string[]>(
+  values: T,
+  value: string
+): value is T[number] {
+  return values.includes(value);
 }
 
 function loadTBankReconciliationConfig(

@@ -86,7 +86,8 @@ export async function bootstrapTelegramBot(env: NodeJS.ProcessEnv = process.env)
           notificationUrl: config.tbankPayments.notificationUrl,
           successUrl: config.tbankPayments.successUrl,
           failUrl: config.tbankPayments.failUrl
-        }
+        },
+        config.tbankPayments.receipt ?? undefined
       )
     : undefined;
   const startService = new HandleTelegramStartService(

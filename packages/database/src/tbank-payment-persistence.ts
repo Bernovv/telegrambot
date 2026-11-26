@@ -25,6 +25,16 @@ interface PaymentOrderRow {
   readonly item_count: string;
   readonly active_reservation_count: string;
   readonly unexpired_reservation_count: string;
+  readonly event_title: string;
+  readonly event_format: string;
+  readonly customer_phone: string | null;
+}
+
+interface PaymentLineRow {
+  readonly title: string;
+  readonly quantity: number;
+  readonly unit_price_kopecks: string;
+  readonly line_total_kopecks: string;
 }
 
 interface PaymentAttemptRow {
@@ -93,8 +103,21 @@ implements TBankPaymentInitializationRepository {
              where reservation.order_id = orders.id
                and reservation.status = 'active'
                and reservation.expires_at > $3
-           ) as unexpired_reservation_count
+           ) as unexpired_reservation_count,
+           coalesce(nullif(orders.event_snapshot ->> 'title', ''), events.title) as event_title,
+           events.format as event_format,
+           (
+             select contact.value_normalized
+             from public.user_contacts contact
+             where contact.user_id = orders.user_id
+               and contact.contact_type = 'phone'
+               and contact.verification_status in ('verified', 'imported')
+             order by contact.is_primary desc, contact.verified_at desc nulls last,
+               contact.created_at desc
+             limit 1
+           ) as customer_phone
          from public.orders orders
+         join public.events events on events.id = orders.event_id
          join public.messenger_identities identity
            on identity.user_id = orders.user_id
           and identity.channel = $4::text
@@ -112,6 +135,18 @@ implements TBankPaymentInitializationRepository {
       if (!order) {
         return { status: "not_found" };
       }
+      const linesResult = await this.session.query<PaymentLineRow>(
+        `select
+           coalesce(nullif(item.product_snapshot ->> 'title', ''), 'Билет') as title,
+           item.quantity,
+           item.unit_price_kopecks::text,
+           item.line_total_kopecks::text
+         from public.order_items item
+         where item.order_id = $1
+         order by item.created_at, item.id`,
+        [order.id]
+      );
+      const lines = linesResult.rows;
       const latestResult = await this.session.query<PaymentAttemptRow>(
         `select
            id,
@@ -138,7 +173,7 @@ implements TBankPaymentInitializationRepository {
           return { status: "unavailable" };
         }
         if (latest?.status === "pending" && latest.payment_url) {
-          return { status: "pending", attempt: toPreparedAttempt(order, latest) };
+          return { status: "pending", attempt: toPreparedAttempt(order, latest, lines) };
         }
         if (
           latest
@@ -152,7 +187,7 @@ implements TBankPaymentInitializationRepository {
         return { status: "unavailable" };
       }
       if (latest?.status === "pending" && latest.payment_url) {
-        return { status: "pending", attempt: toPreparedAttempt(order, latest) };
+        return { status: "pending", attempt: toPreparedAttempt(order, latest, lines) };
       }
       if (
         latest
@@ -178,8 +213,9 @@ implements TBankPaymentInitializationRepository {
         merchantOrderId,
         amountKopecks: order.external_due_kopecks,
         currency: order.currency,
-        description: `Билет ${order.number}`.slice(0, 140),
-        paymentUrl: null
+        description: paymentDescription(order),
+        paymentUrl: null,
+        ...receiptContext(order, lines)
       };
 
       await this.session.query(
@@ -551,7 +587,8 @@ function hasActiveReservations(order: PaymentOrderRow): boolean {
 
 function toPreparedAttempt(
   order: PaymentOrderRow,
-  attempt: PaymentAttemptRow
+  attempt: PaymentAttemptRow,
+  lines: readonly PaymentLineRow[]
 ): PreparedTBankPaymentAttempt {
   return {
     paymentAttemptId: attempt.id,
@@ -561,9 +598,32 @@ function toPreparedAttempt(
     merchantOrderId: attempt.merchant_order_id,
     amountKopecks: attempt.amount_kopecks,
     currency: attempt.currency,
-    description: `Билет ${order.number}`.slice(0, 140),
-    paymentUrl: attempt.payment_url
+    description: paymentDescription(order),
+    paymentUrl: attempt.payment_url,
+    ...receiptContext(order, lines)
   };
+}
+
+/** Строка в форме оплаты Т-Банка. У билетов она прежняя, у курса — с его названием. */
+function paymentDescription(order: PaymentOrderRow): string {
+  if (order.event_format === "course") {
+    return `Курс «${order.event_title}», заказ ${order.number}`.slice(0, 140);
+  }
+  return `Билет ${order.number}`.slice(0, 140);
+}
+
+function receiptContext(order: PaymentOrderRow, lines: readonly PaymentLineRow[]) {
+  return {
+    eventTitle: order.event_title,
+    eventFormat: order.event_format,
+    customerPhone: order.customer_phone,
+    lines: lines.map((line) => ({
+      title: line.title,
+      quantity: line.quantity,
+      unitPriceKopecks: line.unit_price_kopecks,
+      lineTotalKopecks: line.line_total_kopecks
+    }))
+  } as const;
 }
 
 function createMerchantOrderId(orderId: string, attemptNumber: number): string {

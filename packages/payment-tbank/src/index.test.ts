@@ -134,6 +134,82 @@ describe("TBankPaymentProvider", () => {
     assert.equal("Password" in (requestBody ?? {}), false);
   });
 
+  it("adds an unsigned Receipt whose items match the amount", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const provider = new TBankPaymentProvider({
+      baseUrl: "https://rest-api-test.tinkoff.ru/v2",
+      terminalKey: "TBankTest",
+      password: "test-password",
+      fetchImplementation: async (_input, init) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({
+          Success: true,
+          ErrorCode: "0",
+          TerminalKey: "TBankTest",
+          Status: "NEW",
+          PaymentId: "3093639567",
+          OrderId: "BP-000001-1",
+          Amount: 990000,
+          PaymentURL: "https://pay.tbank.ru/new/fU1ppgqa"
+        }), { status: 200 });
+      }
+    });
+    const base = {
+      merchantOrderId: "BP-000001-1",
+      amountKopecks: 990_000n,
+      description: "Курс «Опора», заказ BP-000001",
+      notificationUrl: "https://example.test/webhooks/payments/tbank",
+      successUrl: "https://example.test/payment/success",
+      failUrl: "https://example.test/payment/fail",
+      payType: "O" as const
+    };
+    const item = {
+      name: "Онлайн-курс «Опора»",
+      priceKopecks: 990_000n,
+      quantity: 1,
+      amountKopecks: 990_000n
+    };
+    const receipt = {
+      email: null,
+      phone: "+79990001122",
+      taxation: "usn_income" as const,
+      vat: "none" as const,
+      ffdVersion: "1.2" as const,
+      items: [item]
+    };
+
+    await provider.initializePayment(base);
+    await provider.initializePayment({ ...base, receipt });
+
+    assert.equal(bodies[0]?.Token, bodies[1]?.Token);
+    assert.deepEqual(bodies[1]?.Receipt, {
+      Phone: "+79990001122",
+      Taxation: "usn_income",
+      FfdVersion: "1.2",
+      Items: [{
+        Name: "Онлайн-курс «Опора»",
+        Price: 990000,
+        Quantity: 1,
+        Amount: 990000,
+        Tax: "none",
+        PaymentMethod: "full_payment",
+        PaymentObject: "service",
+        MeasurementUnit: "шт"
+      }]
+    });
+    await assert.rejects(
+      provider.initializePayment({
+        ...base,
+        receipt: { ...receipt, items: [{ ...item, priceKopecks: 1n, amountKopecks: 1n }] }
+      }),
+      /total does not match/
+    );
+    await assert.rejects(
+      provider.initializePayment({ ...base, receipt: { ...receipt, phone: null } }),
+      /email or phone/
+    );
+  });
+
   it("fails closed for mismatched or unavailable provider responses", async () => {
     const mismatched = new TBankPaymentProvider({
       baseUrl: "https://rest-api-test.tinkoff.ru/v2",

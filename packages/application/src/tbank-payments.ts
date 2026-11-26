@@ -7,6 +7,13 @@ import type {
 import type { IdGenerator } from "./identity.js";
 import type { ConfirmPaymentService } from "./payment-confirmation.js";
 
+export interface PreparedTBankPaymentLine {
+  readonly title: string;
+  readonly quantity: number;
+  readonly unitPriceKopecks: string;
+  readonly lineTotalKopecks: string;
+}
+
 export interface PreparedTBankPaymentAttempt {
   readonly paymentAttemptId: string;
   readonly orderId: string;
@@ -17,6 +24,56 @@ export interface PreparedTBankPaymentAttempt {
   readonly currency: string;
   readonly description: string;
   readonly paymentUrl: string | null;
+  readonly eventTitle: string;
+  readonly eventFormat: string;
+  /** Подтверждённый телефон покупателя в E.164 — на него касса отправит чек. */
+  readonly customerPhone: string | null;
+  readonly lines: readonly PreparedTBankPaymentLine[];
+}
+
+export type TBankReceiptTaxation =
+  | "osn"
+  | "usn_income"
+  | "usn_income_outcome"
+  | "envd"
+  | "esn"
+  | "patent";
+
+export type TBankReceiptVat =
+  | "none"
+  | "vat0"
+  | "vat5"
+  | "vat7"
+  | "vat10"
+  | "vat20"
+  | "vat22"
+  | "vat105"
+  | "vat107"
+  | "vat110"
+  | "vat120"
+  | "vat122";
+
+/** Настройки кассы. Без них чек в Init не отправляется — как было до 26.11.2026. */
+export interface TBankReceiptSettings {
+  readonly taxation: TBankReceiptTaxation;
+  readonly vat: TBankReceiptVat;
+  readonly ffdVersion: "1.05" | "1.2";
+  /** Почта, на которую уйдёт чек, если телефона покупателя нет. */
+  readonly fallbackEmail: string | null;
+}
+
+export interface TBankReceiptRequest {
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly taxation: TBankReceiptTaxation;
+  readonly vat: TBankReceiptVat;
+  readonly ffdVersion: "1.05" | "1.2";
+  readonly items: readonly {
+    readonly name: string;
+    readonly priceKopecks: bigint;
+    readonly quantity: number;
+    readonly amountKopecks: bigint;
+  }[];
 }
 
 export type PrepareTBankPaymentResult =
@@ -57,6 +114,7 @@ export interface ExternalPaymentInitializer {
     readonly successUrl: string;
     readonly failUrl: string;
     readonly payType: "O";
+    readonly receipt?: TBankReceiptRequest;
   }): Promise<
     | {
         readonly initialized: true;
@@ -82,7 +140,8 @@ export class InitializeTelegramTBankPaymentService {
   constructor(
     private readonly repository: TBankPaymentInitializationRepository,
     private readonly provider: ExternalPaymentInitializer,
-    private readonly urls: TBankPaymentUrls
+    private readonly urls: TBankPaymentUrls,
+    private readonly receiptSettings?: TBankReceiptSettings
   ) {}
 
   async execute(
@@ -119,6 +178,20 @@ export class InitializeTelegramTBankPaymentService {
       return initializedResult(prepared.attempt, prepared.attempt.paymentUrl);
     }
 
+    const receipt = this.receiptSettings
+      ? buildTBankReceipt(prepared.attempt, this.receiptSettings)
+      : undefined;
+    if (receipt === null) {
+      // Касса подключена, а отправить чек некуда: Т-Банк такой платёж всё равно отклонит.
+      await this.repository.markInitializationFailed(
+        prepared.attempt.paymentAttemptId,
+        "RECEIPT_NO_CONTACT",
+        false,
+        command.requestedAt
+      );
+      return { initialized: false, reason: "payment_unavailable" };
+    }
+
     let initialization: Awaited<
       ReturnType<ExternalPaymentInitializer["initializePayment"]>
     >;
@@ -130,7 +203,8 @@ export class InitializeTelegramTBankPaymentService {
         notificationUrl: this.urls.notificationUrl,
         successUrl: this.urls.successUrl,
         failUrl: this.urls.failUrl,
-        payType: "O"
+        payType: "O",
+        ...(receipt ? { receipt } : {})
       });
     } catch {
       initialization = {
@@ -164,6 +238,68 @@ export class InitializeTelegramTBankPaymentService {
     );
     return initializedResult(prepared.attempt, initialization.paymentUrl);
   }
+}
+
+/**
+ * Чек по заказу. Позиции берутся из заказа, если их сумма сходится с платежом до копейки;
+ * иначе — одна позиция на всю сумму, как делал MAX-бот, чтобы Т-Банк не отклонил платёж из-за
+ * расхождения. null — отправить чек некуда: нет ни телефона покупателя, ни запасной почты.
+ */
+export function buildTBankReceipt(
+  attempt: PreparedTBankPaymentAttempt,
+  settings: TBankReceiptSettings
+): TBankReceiptRequest | null {
+  const phone = attempt.customerPhone !== null && /^\+\d{10,15}$/.test(attempt.customerPhone)
+    ? attempt.customerPhone
+    : null;
+  const email = phone === null ? settings.fallbackEmail : null;
+  if (phone === null && email === null) {
+    return null;
+  }
+
+  const amount = BigInt(attempt.amountKopecks);
+  const course = attempt.eventFormat === "course";
+  const lineItems = attempt.lines.map((line) => ({
+    name: receiptItemName(
+      course && attempt.lines.length === 1
+        ? `Онлайн-курс «${attempt.eventTitle}»`
+        : `${line.title} — ${attempt.eventTitle}`
+    ),
+    priceKopecks: BigInt(line.unitPriceKopecks),
+    quantity: line.quantity,
+    amountKopecks: BigInt(line.lineTotalKopecks)
+  }));
+  const itemized = lineItems.length > 0
+    && lineItems.every((item) =>
+      Number.isSafeInteger(item.quantity)
+      && item.quantity > 0
+      && item.amountKopecks === item.priceKopecks * BigInt(item.quantity))
+    && lineItems.reduce((sum, item) => sum + item.amountKopecks, 0n) === amount;
+
+  return {
+    email,
+    phone,
+    taxation: settings.taxation,
+    vat: settings.vat,
+    ffdVersion: settings.ffdVersion,
+    items: itemized
+      ? lineItems
+      : [{
+          name: receiptItemName(
+            course
+              ? `Онлайн-курс «${attempt.eventTitle}»`
+              : `Заказ ${attempt.orderNumber}: ${attempt.eventTitle}`
+          ),
+          priceKopecks: amount,
+          quantity: 1,
+          amountKopecks: amount
+        }]
+  };
+}
+
+function receiptItemName(value: string): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized.length > 128 ? `${normalized.slice(0, 127)}…` : normalized;
 }
 
 export type TBankWebhookStatus =
