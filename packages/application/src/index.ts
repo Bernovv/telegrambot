@@ -58,6 +58,7 @@ export * from "./registration-greeting.js";
 export * from "./admin-event-greeting.js";
 export * from "./event-campaign-sync.js";
 export * from "./call-window.js";
+export * from "./course.js";
 export * from "./auto-tasks.js";
 export * from "./admin-conversations.js";
 export * from "./conversation-attachments.js";

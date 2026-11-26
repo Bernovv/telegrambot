@@ -1,0 +1,27 @@
+{
+  "name": "@ticket-platform/course-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "node --import tsx --watch src/main.ts",
+    "lint": "node ../../scripts/noop.mjs lint @ticket-platform/course-bot",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/*.test.ts",
+    "sync": "node --env-file=../../.env --import tsx src/sync.ts sync",
+    "content": "node --env-file=../../.env --import tsx src/sync.ts content",
+    "grant": "node --env-file=../../.env --import tsx src/sync.ts grant"
+  },
+  "dependencies": {
+    "@ticket-platform/application": "workspace:*",
+    "@ticket-platform/config": "workspace:*",
+    "@ticket-platform/database": "workspace:*",
+    "@ticket-platform/domain": "workspace:*",
+    "@ticket-platform/messenger-core": "workspace:*",
+    "@ticket-platform/observability": "workspace:*",
+    "@ticket-platform/payment-tbank": "workspace:*",
+    "grammy": "1.45.1",
+    "uuid": "14.0.1"
+  }
+}

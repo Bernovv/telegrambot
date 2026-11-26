@@ -15,6 +15,7 @@ import {
 import type { CursorPage } from "@ticket-platform/contracts";
 import {
   ADMIN_EVENT_STATUSES,
+  type AdminEventFormat,
   type AdminEventStatus,
   type AdminEventSummary
 } from "@ticket-platform/contracts/admin-events";
@@ -27,6 +28,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+
+const EVENT_FORMAT_LABELS: Readonly<Record<AdminEventFormat, string>> = {
+  city: "Городская",
+  offsite: "Выездное",
+  course: "Онлайн-курс"
+};
 
 export default function EventsPage() {
   const [page, setPage] = useState<CursorPage<AdminEventSummary> | null>(null);
@@ -195,7 +202,7 @@ export default function EventsPage() {
                       <div className="stacked-cell event-title-cell">
                         <strong>{item.title}</strong>
                         <span className="muted">
-                          {item.format === "city" ? "Городская" : "Выездное"}
+                          {EVENT_FORMAT_LABELS[item.format]}
                           {item.isFree ? " · бесплатное" : ""}
                           {" · "}
                           {item.locationName ?? item.slug}

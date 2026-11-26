@@ -17,6 +17,8 @@ export interface TicketDeliveryContext {
   readonly orderId: string;
   readonly orderNumber: string;
   readonly eventTitle: string;
+  /** Формат мероприятия. У курса подтверждение и уроки шлёт его собственный бот. */
+  readonly eventFormat: string;
   readonly recipientExternalUserId: string | null;
   /** Куда отправлять: канал опознавателя, найденного по каналу заказа. */
   readonly recipientChannel: MessengerChannel | null;
@@ -533,6 +535,17 @@ export class HandleNotificationJobService {
     );
     if (!context) {
       throw new Error("Ticket delivery context was not found");
+    }
+    // Курс продаёт отдельный бот: покупатель мог ни разу не запускать бот билетов, и
+    // сообщение от него не дошло бы вовсе, а повисло в очереди ошибок. Доступ к курсу и
+    // первый урок отправляет бот курса, когда видит оплаченный заказ.
+    if (context.eventFormat === "course") {
+      return {
+        eventType: event.eventType,
+        delivered: 0,
+        duplicates: 0,
+        ignored: true
+      };
     }
     const recipientId = context.recipientExternalUserId;
     if (!recipientId || context.recipientBlocked) {

@@ -124,6 +124,36 @@ importers:
         specifier: 4.4.3
         version: 4.4.3
 
+  apps/course-bot:
+    dependencies:
+      '@ticket-platform/application':
+        specifier: workspace:*
+        version: link:../../packages/application
+      '@ticket-platform/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@ticket-platform/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@ticket-platform/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@ticket-platform/messenger-core':
+        specifier: workspace:*
+        version: link:../../packages/messenger-core
+      '@ticket-platform/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
+      '@ticket-platform/payment-tbank':
+        specifier: workspace:*
+        version: link:../../packages/payment-tbank
+      grammy:
+        specifier: 1.45.1
+        version: 1.45.1
+      uuid:
+        specifier: 14.0.1
+        version: 14.0.1
+
   apps/max-account:
     dependencies:
       '@ticket-platform/application':

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   loadApiConfig,
+  loadCourseBotConfig,
   loadTelegramAccountConfig,
   loadTelegramBotConfig,
   loadWhatsAppAccountConfig,
@@ -147,6 +148,44 @@ describe("loadTelegramBotConfig", () => {
         TBANK_RECEIPT_VAT: "vat18"
       })),
       /TBANK_RECEIPT_VAT/
+    );
+  });
+});
+
+describe("loadCourseBotConfig", () => {
+  it("берёт терминал Т-Банка общий, а адрес возврата после оплаты — свой", () => {
+    const config = loadCourseBotConfig(tbankEnvironment({
+      COURSE_BOT_TOKEN: "123:course",
+      COURSE_CODE: "gayana-kravchuk",
+      COURSE_CURATOR_CHAT_ID: "-1001234567890",
+      COURSE_TBANK_SUCCESS_URL: "https://t.me/course_bot",
+      COURSE_TBANK_FAIL_URL: "https://t.me/course_bot"
+    }));
+
+    assert.equal(config.courseCode, "gayana-kravchuk");
+    assert.equal(config.curatorChatId, "-1001234567890");
+    assert.equal(config.orderNumberPrefix, "KS");
+    assert.equal(config.tbankPayments.enabled, true);
+    if (config.tbankPayments.enabled) {
+      assert.equal(config.tbankPayments.successUrl, "https://t.me/course_bot");
+      assert.equal(config.tbankPayments.notificationUrl, "https://example.com/webhooks/payments/tbank");
+    }
+  });
+
+  it("без своего адреса возврата при включённых оплатах не стартует", () => {
+    assert.throws(
+      () => loadCourseBotConfig(tbankEnvironment({
+        COURSE_BOT_TOKEN: "123:course",
+        COURSE_CODE: "gayana-kravchuk"
+      })),
+      /COURSE_TBANK_SUCCESS_URL/
+    );
+    assert.throws(
+      () => loadCourseBotConfig(validEnvironment({
+        COURSE_BOT_TOKEN: "123:course",
+        COURSE_CODE: "Гаяна"
+      })),
+      /COURSE_CODE/
     );
   });
 });

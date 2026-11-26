@@ -18,7 +18,7 @@ import type {
   AdminEventFormat,
   AdminEventGeneralInput
 } from "@ticket-platform/contracts/admin-events";
-import { Building2, ChevronDown, Save, Tent } from "lucide-react";
+import { Building2, ChevronDown, GraduationCap, Save, Tent } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
@@ -110,6 +110,14 @@ export function EventGeneralForm({ event }: EventGeneralFormProps) {
             icon={Tent}
             label="Выездное"
             hint="С ночёвкой: расселение, инвентарь, что везём."
+            onChoose={setFormat}
+          />
+          <FormatCard
+            value="course"
+            current={format}
+            icon={GraduationCap}
+            label="Онлайн-курс"
+            hint="Продаётся и проходится в отдельном боте. Уроки заводятся командой course:sync."
             onChoose={setFormat}
           />
         </div>

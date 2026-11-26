@@ -52,6 +52,33 @@ describe("HandleNotificationJobService", () => {
     );
   });
 
+  it("не шлёт подтверждение от бота билетов, если оплачен курс: это делает бот курса", async () => {
+    const ledger = new MemoryLedger();
+    const sender = new RecordingSender();
+    const service = createService(
+      ledger,
+      sender,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { ...ticketContext, eventTitle: "Опора", eventFormat: "course" }
+    );
+
+    const result = await service.execute(execution(ticketJob));
+
+    assert.deepEqual(result, {
+      eventType: "TicketsIssued",
+      delivered: 0,
+      duplicates: 0,
+      ignored: true
+    });
+    assert.equal(sender.messages.length, 0);
+  });
+
   it("после сбоя отправки повторяет попытку и доводит подтверждение до человека", async () => {
     const ledger = new MemoryLedger();
     // Отправитель падает один раз на первом сообщении, дальше работает.
@@ -904,14 +931,15 @@ function createService(
   broadcastContexts?: BroadcastContextRepository,
   adminChatIds: readonly string[] = ["-1001234567890"],
   broadcastOptions: BroadcastDeliveryOptions = DEFAULT_BROADCAST_DELIVERY_OPTIONS,
-  broadcastPacing: BroadcastPacing = new CountingPacing()
+  broadcastPacing: BroadcastPacing = new CountingPacing(),
+  orderContext: TicketDeliveryContext = ticketContext
 ): HandleNotificationJobService {
   let id = 0;
   const contexts: NotificationContextRepository = {
     async getTicketDeliveryContext(_orderId, ticketIds) {
       return {
-        ...ticketContext,
-        tickets: ticketContext.tickets.filter((ticket) => ticketIds.includes(ticket.id))
+        ...orderContext,
+        tickets: orderContext.tickets.filter((ticket) => ticketIds.includes(ticket.id))
       };
     },
     async getAdminPurchaseContext() {
@@ -976,6 +1004,7 @@ const ticketContext: TicketDeliveryContext = {
   orderId: "019c0123-4567-789a-bcde-f0123456789a",
   orderNumber: "BP-ORDER",
   eventTitle: "Business Picnic",
+  eventFormat: "offsite",
   recipientExternalUserId: "123456789",
   recipientChannel: "telegram" as const,
   recipientBlocked: false,

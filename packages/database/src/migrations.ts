@@ -359,5 +359,10 @@ export const migrations: readonly MigrationDescriptor[] = [
     id: "20260901090000_account_broadcasts",
     description: "Broadcast from the company Telegram account: copy messages and video notes from Saved Messages to event participants",
     destructive: false
+  },
+  {
+    id: "20261126090000_course_bot",
+    description: "Online course in a separate Telegram bot: course events, lessons from a content channel, enrollments, delivery log and curator replies",
+    destructive: false
   }
 ];

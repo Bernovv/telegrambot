@@ -857,6 +857,72 @@ export function loadTelegramBotConfig(env: NodeJS.ProcessEnv): TelegramBotConfig
   };
 }
 
+export interface CourseBotConfig extends AppConfig {
+  readonly courseBotToken: string;
+  readonly courseCode: string;
+  /** Закрытая группа, куда уходят домашки и вопросы. Пусто — сообщения только записываются. */
+  readonly curatorChatId: string | null;
+  readonly telegramApiRoot?: string;
+  readonly telegramDefaultCountry: string;
+  readonly databasePoolMax: number;
+  readonly orderTokenSecret: string;
+  readonly orderNumberPrefix: string;
+  /** Т-Банк тот же, что у билетов; после оплаты человек возвращается в бот курса. */
+  readonly tbankPayments: TBankPaymentsConfig;
+  readonly pollIntervalMs: number;
+}
+
+/**
+ * Бот курса — отдельный процесс со своим токеном. Терминал, база и секрет ссылок на заказы —
+ * общие с ботом билетов, а адрес возврата после оплаты свой: человека надо вернуть в бот курса.
+ */
+export function loadCourseBotConfig(env: NodeJS.ProcessEnv): CourseBotConfig {
+  const appConfig = loadAppConfig(env);
+  const telegramApiRoot = parseOptionalApiRoot(env.TELEGRAM_API_ROOT);
+  const courseCode = required(env.COURSE_CODE, "COURSE_CODE").trim();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(courseCode)) {
+    throw new Error("COURSE_CODE must be a lowercase slug like gayana-kravchuk");
+  }
+  const curatorChatId = env.COURSE_CURATOR_CHAT_ID?.trim() || null;
+  if (curatorChatId !== null && !/^-?\d{1,20}$/.test(curatorChatId)) {
+    throw new Error("COURSE_CURATOR_CHAT_ID must be a numeric Telegram chat id");
+  }
+  const payments = loadTBankPaymentsConfig(env, appConfig.appEnv);
+  const tbankPayments: TBankPaymentsConfig = payments.enabled
+    ? {
+        ...payments,
+        successUrl: parseTBankCallbackUrl(
+          env.COURSE_TBANK_SUCCESS_URL,
+          "COURSE_TBANK_SUCCESS_URL"
+        ),
+        failUrl: parseTBankCallbackUrl(env.COURSE_TBANK_FAIL_URL, "COURSE_TBANK_FAIL_URL")
+      }
+    : payments;
+
+  return {
+    ...appConfig,
+    courseBotToken: required(env.COURSE_BOT_TOKEN, "COURSE_BOT_TOKEN"),
+    courseCode,
+    curatorChatId,
+    ...(telegramApiRoot ? { telegramApiRoot } : {}),
+    telegramDefaultCountry: env.TELEGRAM_DEFAULT_COUNTRY ?? "RU",
+    databasePoolMax: parsePositiveInteger(env.COURSE_DATABASE_POOL_MAX ?? "4", "COURSE_DATABASE_POOL_MAX"),
+    orderTokenSecret: parseSecret(
+      env.ORDER_TOKEN_SECRET
+        ?? (appConfig.appEnv === "production" ? undefined : "local-only-order-token-secret-change-me"),
+      "ORDER_TOKEN_SECRET"
+    ),
+    orderNumberPrefix: parseOrderNumberPrefix(env.COURSE_ORDER_NUMBER_PREFIX ?? "KS"),
+    tbankPayments,
+    pollIntervalMs: parseBoundedInteger(
+      env.COURSE_POLL_INTERVAL_MS ?? "15000",
+      "COURSE_POLL_INTERVAL_MS",
+      1_000,
+      300_000
+    )
+  };
+}
+
 export function loadApiConfig(env: NodeJS.ProcessEnv): ApiConfig {
   const appConfig = loadAppConfig(env);
   const localOrderTokenSecret = "local-only-order-token-secret-change-me";

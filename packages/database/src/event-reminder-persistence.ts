@@ -50,6 +50,8 @@ export class PostgresEventReminderRepository implements EventReminderRepository 
            ('day_of', date_trunc('day', e.starts_at), e.starts_at)
        ) as step(cadence_step, window_start, window_end)
        where o.status = 'paid'
+         -- У курса нет дня, к которому готовиться, а писать покупателю может только бот курса.
+         and e.format <> 'course'
          and $1::timestamptz >= step.window_start
          and $1::timestamptz < step.window_end
          and not exists (

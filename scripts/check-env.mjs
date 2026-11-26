@@ -151,6 +151,39 @@ const WHATSAPP_ACCOUNT = [
   }
 ];
 
+// Бот курса. Включается наличием COURSE_BOT_TOKEN. Без группы кураторов бот работает, но
+// домашки никуда не уходят — человек сдал задание, а ответа не будет никогда.
+const COURSE_BOT = [
+  {
+    name: "COURSE_BOT_TOKEN",
+    hint: "токен бота курса из BotFather — не тот, что у бота билетов",
+    pattern: /^\d+:[A-Za-z0-9_-]{30,}$/
+  },
+  {
+    name: "COURSE_CODE",
+    hint: "код курса из файла курса (поле code)",
+    pattern: /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+  },
+  {
+    name: "COURSE_CURATOR_CHAT_ID",
+    hint: "группа кураторов, куда уходят домашки: /chatid в группе",
+    pattern: /^-\d+$/,
+    patternHint: "отрицательное число, например -1001234567890"
+  },
+  {
+    name: "COURSE_TBANK_SUCCESS_URL",
+    hint: "куда вернуть человека после оплаты — в бот курса, а не в бот билетов",
+    pattern: /^https:\/\/t\.me\/.+/,
+    patternHint: "https://t.me/<бот курса>"
+  },
+  {
+    name: "COURSE_TBANK_FAIL_URL",
+    hint: "куда вернуть человека, если оплата не прошла",
+    pattern: /^https:\/\/t\.me\/.+/,
+    patternHint: "https://t.me/<бот курса>"
+  }
+];
+
 const path = resolve(process.argv[2] ?? ".env");
 const values = parseEnvFile(await readFile(path, "utf8"));
 const problems = [];
@@ -186,6 +219,12 @@ if ((values.get("WHATSAPP_ACCOUNT_SESSION_DIR") ?? "") !== "") {
       required: true,
       context: "аккаунт компании в WhatsApp включён"
     }));
+  }
+}
+
+if ((values.get("COURSE_BOT_TOKEN") ?? "") !== "") {
+  for (const variable of COURSE_BOT) {
+    problems.push(...inspect(variable, { required: true, context: "бот курса включён" }));
   }
 }
 

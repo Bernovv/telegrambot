@@ -23,6 +23,7 @@ interface TicketOrderContextRow {
   readonly order_id: string;
   readonly order_number: string;
   readonly event_title: string;
+  readonly event_format: string;
   readonly recipient_external_user_id: string | null;
   readonly recipient_blocked: boolean | null;
   readonly recipient_channel: MessengerChannel | null;
@@ -169,6 +170,7 @@ implements
          orders.id as order_id,
          orders.number as order_number,
          coalesce(nullif(orders.event_snapshot ->> 'title', ''), events.title) as event_title,
+         events.format as event_format,
          identity.external_user_id as recipient_external_user_id,
          identity.is_bot_blocked as recipient_blocked,
          identity.channel as recipient_channel
@@ -217,6 +219,7 @@ implements
       orderId: order.order_id,
       orderNumber: order.order_number,
       eventTitle: order.event_title,
+      eventFormat: order.event_format,
       recipientExternalUserId: order.recipient_external_user_id,
       recipientChannel: order.recipient_channel,
       recipientBlocked: order.recipient_blocked ?? false,

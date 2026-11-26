@@ -1,0 +1,45 @@
+{
+  "code": "gayana-kravchuk",
+  "eventSlug": "kurs-gayana-kravchuk",
+  "title": "Название курса — заглушка",
+  "priceRub": 1000,
+  "lessonIntervalHours": 24,
+  "deliveryWindow": { "from": 10, "to": 21 },
+  "timezone": "Europe/Moscow",
+  "homeworkReplyPromise": "в течение двух дней",
+  "contentChatId": "-1000000000000",
+  "offer": {
+    "title": "Оферта на участие в онлайн-курсе",
+    "file": "oferta-kurs-gayana-v1.pdf",
+    "url": "https://biz-day.ru/offer/oferta-kurs-gayana-v1.pdf",
+    "displayText": "Оферта на участие в онлайн-курсе Гаяны Кравчук, редакция 1"
+  },
+  "lessons": [
+    {
+      "position": 0,
+      "title": "Знакомство",
+      "items": [
+        { "message": 2 },
+        { "message": 3 }
+      ]
+    },
+    {
+      "position": 1,
+      "title": "Первый урок",
+      "homework": "Текст задания. Ответ можно прислать текстом, голосом, фото или видео.",
+      "items": [
+        { "message": 5, "fallback": 6 },
+        { "message": 7 },
+        { "text": "Короткая подводка от бота, если нужна." }
+      ]
+    },
+    {
+      "position": 2,
+      "title": "Второй урок",
+      "homework": "Задание второго урока.",
+      "items": [
+        { "message": 9 }
+      ]
+    }
+  ]
+}

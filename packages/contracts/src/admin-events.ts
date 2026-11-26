@@ -16,7 +16,7 @@ export type AdminEventStatus = typeof ADMIN_EVENT_STATUSES[number];
  * Формат решает только то, какие разделы кабинета и поля формы показывать. Деньги живут
  * отдельно, в `isFree`: городская встреча бывает платной, а выездная — бесплатной.
  */
-export const ADMIN_EVENT_FORMATS = ["city", "offsite"] as const;
+export const ADMIN_EVENT_FORMATS = ["city", "offsite", "course"] as const;
 
 export type AdminEventFormat = typeof ADMIN_EVENT_FORMATS[number];
 

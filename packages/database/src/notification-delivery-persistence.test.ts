@@ -49,6 +49,7 @@ describe("PostgreSQL notification delivery persistence", () => {
     const scenario = await repository.getScenarioDeliveryContext(ownerUserId);
 
     assert.equal(tickets?.recipientExternalUserId, "123456789");
+    assert.equal(tickets?.eventFormat, "offsite");
     assert.equal(tickets?.tickets.length, 2);
     assert.equal(admin?.username, "buyer");
     assert.equal(admin?.ticketCount, 2);
@@ -290,6 +291,7 @@ const ticketOrderContextRow = {
   order_id: orderId,
   order_number: "BP-ORDER",
   event_title: "Business Picnic",
+  event_format: "offsite",
   recipient_external_user_id: "123456789",
   recipient_blocked: false,
   recipient_channel: "telegram"

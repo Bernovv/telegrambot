@@ -55,3 +55,5 @@ export * from "./conversation-persistence.js";
 export * from "./channel-lookup-persistence.js";
 export * from "./zvonobot-persistence.js";
 export * from "./account-broadcast-persistence.js";
+export * from "./course-persistence.js";
+export * from "./course-sync.js";
