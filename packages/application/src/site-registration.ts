@@ -66,6 +66,8 @@ export interface CreateSiteParticipantInput {
   readonly enrollment: SiteRegistrationEnrollment | null;
   /** Откуда человек пришёл. Пусто — заявка без рекламы, и это тоже ответ. */
   readonly attribution: SiteRegistrationAttributionInput | null;
+  /** Галочка «хочу бесплатный разбор»: после приветствия уйдёт второе сообщение. */
+  readonly wantsRazbor: boolean;
 }
 
 /**
@@ -118,6 +120,8 @@ export interface RecordSiteRegistrationInput {
   readonly page: string;
   readonly status: "duplicate" | "unassigned";
   readonly attribution: SiteRegistrationAttributionInput | null;
+  /** Отметка сохраняется и здесь: по ней видно, кто просил разбор, даже без приветствия. */
+  readonly wantsRazbor: boolean;
   /** Идентификатор на случай, если человека в базе ещё нет и карточку придётся завести. */
   readonly contactSeedId: string;
   readonly createdByAdminId: string;
@@ -205,6 +209,8 @@ export class RegisterFromSiteService {
     /** День встречи из расписания страницы, «2026-10-28». */
     readonly meeting?: string;
     readonly attribution?: SiteRegistrationAttribution;
+    /** Галочка «хочу бесплатный разбор» в форме встречи. */
+    readonly razbor?: boolean;
     readonly now: Date;
   }): Promise<SiteRegistrationResponse> {
     const name = normalizeName(input.name);
@@ -215,6 +221,7 @@ export class RegisterFromSiteService {
 
     const page = (input.page ?? "").trim().slice(0, 200);
     const attribution = normalizeAttribution(input.attribution);
+    const wantsRazbor = input.razbor === true;
     const registrationId = this.idGenerator.newId();
     const slugPrefix = this.options.pagePrefixes?.[page] ?? this.options.eventSlugPrefix;
     const event = await this.repository.findRegistrationEvent({
@@ -238,6 +245,7 @@ export class RegisterFromSiteService {
           page,
           status: "unassigned",
           attribution,
+          wantsRazbor,
           contactSeedId: this.idGenerator.newId(),
           createdByAdminId: this.options.systemAdminId,
           enrollment
@@ -268,6 +276,7 @@ export class RegisterFromSiteService {
           page,
           status: "duplicate",
           attribution,
+          wantsRazbor,
           contactSeedId: this.idGenerator.newId(),
           createdByAdminId: this.options.systemAdminId,
           enrollment
@@ -293,7 +302,8 @@ export class RegisterFromSiteService {
         page,
         createdByAdminId: this.options.systemAdminId,
         enrollment,
-        attribution
+        attribution,
+        wantsRazbor
       });
       await this.notifyOrganizers(registrationId, input.now);
     });

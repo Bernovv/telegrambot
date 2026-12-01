@@ -396,6 +396,7 @@ async function main(): Promise<void> {
       page: "sreda",
       createdByAdminId: SITE_ADMIN,
       attribution: null,
+      wantsRazbor: true,
       enrollment: {
         campaignId,
         campaignContactId: randomUUID(),
@@ -448,6 +449,7 @@ async function main(): Promise<void> {
       throw new Error(`Ветка Telegram не видна: ${JSON.stringify(own?.conversations)}`);
     }
   });
+  const greetingMessageId = randomUUID();
   await check("greetings queueGreeting", async () => {
     if (greetedContactId === null) {
       throw new Error("Нет человека из заявки");
@@ -458,7 +460,7 @@ async function main(): Promise<void> {
       actorAdminId: SITE_ADMIN,
       channel: "telegram",
       conversationId: greetingConversationId,
-      messageId: randomUUID(),
+      messageId: greetingMessageId,
       body: "Привет! На связи Бизнес-Прорыв",
       at: now
     });
@@ -477,6 +479,50 @@ async function main(): Promise<void> {
     });
     if (again) {
       throw new Error("Второе приветствие по той же заявке легло в очередь");
+    }
+  });
+  // Сообщение про разбор: заявка выше отметила галочку. Пока приветствие в очереди, второе
+  // сообщение не положено; после отправки — ровно одно.
+  const followUpSince = new Date(now.getTime() - 86_400_000);
+  await check("greetings listFollowUpsDue ждёт отправки приветствия", async () => {
+    const due = await greetings.listFollowUpsDue({ since: followUpSince, batchSize: 50 });
+    if (due.some((item) => item.registrationId === greetedRegistrationId)) {
+      throw new Error("Про разбор пишем, пока приветствие ещё в очереди");
+    }
+  });
+  await check("greetings listFollowUpsDue и queueFollowUp", async () => {
+    if (greetedContactId === null) {
+      throw new Error("Нет человека из заявки");
+    }
+    // Отправку изображаем руками: в смоуке нет процесса аккаунта, который бы её сделал.
+    const connection = await pool.connect();
+    try {
+      await connection.query(
+        `update public.conversation_messages set delivery_status = 'sent' where id = $1::uuid`,
+        [greetingMessageId]
+      );
+    } finally {
+      connection.release();
+    }
+    const due = await greetings.listFollowUpsDue({ since: followUpSince, batchSize: 50 });
+    const own = due.find((item) => item.registrationId === greetedRegistrationId);
+    if (own?.conversationId !== greetingConversationId || own.channel !== "telegram") {
+      throw new Error(`Не та ветка для разбора: ${JSON.stringify(own)}`);
+    }
+    const input = {
+      registrationId: greetedRegistrationId,
+      contactId: greetedContactId,
+      actorAdminId: SITE_ADMIN,
+      channel: "telegram" as const,
+      conversationId: greetingConversationId,
+      body: "Увидела вашу заявку на разбор",
+      at: now
+    };
+    if (!await greetings.queueFollowUp({ ...input, messageId: randomUUID() })) {
+      throw new Error("Сообщение про разбор не легло в очередь");
+    }
+    if (await greetings.queueFollowUp({ ...input, messageId: randomUUID() })) {
+      throw new Error("Про разбор по той же заявке написали дважды");
     }
   });
   await check("greetings countQueuedSince", () => greetings.countQueuedSince({

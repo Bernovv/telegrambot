@@ -364,5 +364,10 @@ export const migrations: readonly MigrationDescriptor[] = [
     id: "20261126090000_course_bot",
     description: "Online course in a separate Telegram bot: course events, lessons from a content channel, enrollments, delivery log and curator replies",
     destructive: false
+  },
+  {
+    id: "20261201090000_razbor_follow_up",
+    description: "Keep the 'free business review' opt-in from the site form and send a second message about it after the greeting",
+    destructive: false
   }
 ];

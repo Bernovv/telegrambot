@@ -28,6 +28,7 @@ export interface SiteRegistrationHandler {
     readonly consent: boolean;
     readonly page?: string;
     readonly meeting?: string;
+    readonly razbor?: boolean;
     readonly now: Date;
   }): Promise<SiteRegistrationResponse>;
 }
@@ -58,7 +59,9 @@ const requestSchema = z.object({
   // День из расписания страницы — у Чурсина встреча каждую среду, и человек выбирает свою.
   // Длина — как у приёмника на сервере сайта, который пересылает заявку сюда.
   meeting: z.string().max(20).optional(),
-  attribution: attributionSchema.optional()
+  attribution: attributionSchema.optional(),
+  // Галочка «хочу бесплатный разбор»: по ней после приветствия уходит второе сообщение.
+  razbor: z.boolean().optional()
 });
 
 /**
@@ -166,6 +169,7 @@ export class SiteRegistrationService {
         ...(parsed.data.attribution === undefined
           ? {}
           : { attribution: parsed.data.attribution }),
+        ...(parsed.data.razbor === undefined ? {} : { razbor: parsed.data.razbor }),
         now
       });
       this.logger.info("site registration accepted", { status: result.status });

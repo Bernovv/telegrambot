@@ -1,4 +1,5 @@
 import type {
+  DueFollowUp,
   GreetingLookupStatus,
   PendingGreeting,
   RegistrationGreetingRepository
@@ -263,6 +264,130 @@ implements RegistrationGreetingRepository {
           where registration_id = $1::uuid and status = 'pending'`,
         [input.registrationId, input.reason.slice(0, 500), input.at]
       );
+    } finally {
+      connection.release();
+    }
+  }
+
+  async listFollowUpsDue(input: {
+    readonly since: Date;
+    readonly batchSize: number;
+  }): Promise<readonly DueFollowUp[]> {
+    const connection = await this.pool.connect();
+    try {
+      // «Отправлено» или «доставлено» — мессенджер принял приветствие. «В очереди» ещё нет:
+      // тогда второе сообщение могло бы обогнать первое. «Не ушло» — не пишем вовсе: про
+      // разбор без приветствия было бы непонятно, откуда мы взялись.
+      const result = await connection.query<{
+        readonly registration_id: string;
+        readonly contact_id: string;
+        readonly channel: ConversationChannel;
+        readonly conversation_id: string;
+      }>(
+        `select greeting.registration_id,
+                greeting.contact_id,
+                greeting.channel,
+                message.conversation_id
+           from public.registration_greetings greeting
+           join public.site_registrations registration
+             on registration.id = greeting.registration_id
+           join public.conversation_messages message
+             on message.id = greeting.message_id
+          where greeting.status = 'queued'
+            and greeting.follow_up_message_id is null
+            and registration.wants_razbor
+            and message.delivery_status in ('sent', 'delivered')
+            and greeting.decided_at >= $1::timestamptz
+          order by greeting.decided_at
+          limit $2::int`,
+        [input.since, input.batchSize]
+      );
+
+      return result.rows.map((row) => ({
+        registrationId: row.registration_id,
+        contactId: row.contact_id,
+        channel: row.channel,
+        conversationId: row.conversation_id
+      }));
+    } finally {
+      connection.release();
+    }
+  }
+
+  /**
+   * Реплика про разбор, касание и отметка — одной транзакцией.
+   *
+   * Строку приветствия запираем и проверяем, что второго сообщения по ней ещё нет: два
+   * прохода, взявших одну заявку, иначе написали бы про разбор дважды.
+   */
+  async queueFollowUp(input: {
+    readonly registrationId: string;
+    readonly contactId: string;
+    readonly actorAdminId: string;
+    readonly channel: ConversationChannel;
+    readonly conversationId: string;
+    readonly messageId: string;
+    readonly body: string;
+    readonly at: Date;
+  }): Promise<boolean> {
+    const connection = await this.pool.connect();
+    try {
+      await connection.query("begin");
+      try {
+        const locked = await connection.query<{ readonly registration_id: string }>(
+          `select registration_id
+             from public.registration_greetings
+            where registration_id = $1::uuid
+              and status = 'queued'
+              and follow_up_message_id is null
+            for update`,
+          [input.registrationId]
+        );
+        if (locked.rows.length === 0) {
+          await connection.query("rollback");
+          return false;
+        }
+
+        await connection.query(
+          `insert into public.conversation_messages (
+             id, conversation_id, direction, author_kind, author_admin_id, body,
+             delivery_status, occurred_at
+           ) values (
+             $1::uuid, $2::uuid, 'outbound', 'bot', null, $3::text,
+             'queued', $4::timestamptz
+           )`,
+          [input.messageId, input.conversationId, input.body, input.at]
+        );
+        await connection.query(
+          `update public.conversations
+              set last_message_at = greatest(coalesce(last_message_at, $2::timestamptz), $2::timestamptz),
+                  updated_at = now()
+            where id = $1::uuid`,
+          [input.conversationId, input.at]
+        );
+        await connection.query(
+          `update public.registration_greetings
+              set follow_up_message_id = $2::uuid,
+                  updated_at = $3::timestamptz
+            where registration_id = $1::uuid`,
+          [input.registrationId, input.messageId, input.at]
+        );
+        await recordTouchpoint(connection, {
+          contactId: input.contactId,
+          channel: input.channel,
+          actorAdminId: input.actorAdminId,
+          result: "sent",
+          note: input.body,
+          occurredAt: input.at,
+          activityId: input.messageId
+        });
+
+        await connection.query("commit");
+        return true;
+      } catch (error) {
+        await connection.query("rollback");
+        throw error;
+      }
     } finally {
       connection.release();
     }

@@ -4,9 +4,11 @@ import type { ConversationChannel } from "@ticket-platform/domain";
 import {
   DEFAULT_GREETING_TEMPLATE,
   GreetRegistrationsBatchService,
+  RAZBOR_FOLLOW_UP_TEXT,
   decideGreeting,
   formatEventWhen,
   renderGreeting,
+  type DueFollowUp,
   type GreetRegistrationsOptions,
   type PendingGreeting,
   type RegistrationGreetingRepository
@@ -301,6 +303,8 @@ describe("текст приветствия", () => {
 
 class Greetings implements RegistrationGreetingRepository {
   queued: Parameters<RegistrationGreetingRepository["queueGreeting"]>[0][] = [];
+  followUps: Parameters<RegistrationGreetingRepository["queueFollowUp"]>[0][] = [];
+  followUpSince: Date[] = [];
   noChannel: string[] = [];
   skipped: { readonly registrationId: string; readonly reason: string }[] = [];
   listed = 0;
@@ -308,8 +312,23 @@ class Greetings implements RegistrationGreetingRepository {
   constructor(
     private readonly pending: PendingGreeting[],
     private readonly sentToday: Partial<Record<ConversationChannel, number>> = {},
-    private readonly accept = true
+    private readonly accept = true,
+    private readonly due: DueFollowUp[] = []
   ) {}
+
+  async listFollowUpsDue(input: { readonly since: Date }) {
+    this.followUpSince.push(input.since);
+
+    return this.due;
+  }
+
+  async queueFollowUp(input: Parameters<RegistrationGreetingRepository["queueFollowUp"]>[0]) {
+    if (this.accept) {
+      this.followUps.push(input);
+    }
+
+    return this.accept;
+  }
 
   async listPending() {
     this.listed += 1;
@@ -415,5 +434,76 @@ describe("проход по заявкам", () => {
     const result = await service.execute({ at: NOON, batchSize: 10 });
 
     assert.equal(result.queued, 0);
+  });
+});
+
+describe("сообщение про разбор", () => {
+  const due: DueFollowUp = {
+    registrationId: "11111111-1111-4111-8111-111111111111",
+    contactId: "22222222-2222-4222-8222-222222222222",
+    channel: "max",
+    conversationId: TG_CHAT
+  };
+
+  it("уходит туда же, куда ушло приветствие, и общим текстом", async () => {
+    const repository = new Greetings([], {}, true, [due]);
+    const service = new GreetRegistrationsBatchService(repository, ids, OPTIONS);
+
+    const result = await service.execute({ at: NOON, batchSize: 10 });
+
+    assert.equal(result.followUps, 1);
+    assert.equal(repository.followUps[0]?.channel, "max");
+    assert.equal(repository.followUps[0]?.conversationId, TG_CHAT);
+    assert.equal(repository.followUps[0]?.body, RAZBOR_FOLLOW_UP_TEXT);
+    assert.equal(repository.followUps[0]?.actorAdminId, OPTIONS.systemAdminId);
+  });
+
+  it("ищет приветствия только за те же двое суток, что и сами приветствия", async () => {
+    const repository = new Greetings([], {}, true, [due]);
+    const service = new GreetRegistrationsBatchService(repository, ids, OPTIONS);
+
+    await service.execute({ at: NOON, batchSize: 10 });
+
+    assert.equal(repository.followUpSince[0]?.getTime(), NOON.getTime() - OPTIONS.maxAgeMs);
+  });
+
+  it("ночью не пишет и про разбор", async () => {
+    const repository = new Greetings([], {}, true, [due]);
+    const service = new GreetRegistrationsBatchService(repository, ids, OPTIONS);
+
+    // 23:00 по Москве.
+    const result = await service.execute({
+      at: new Date("2026-10-25T20:00:00.000Z"),
+      batchSize: 10
+    });
+
+    assert.equal(result.followUps, 0);
+    assert.equal(repository.followUps.length, 0);
+  });
+
+  it("второе сообщение, положенное другим проходом, не считает своим", async () => {
+    const repository = new Greetings([], {}, false, [due]);
+    const service = new GreetRegistrationsBatchService(repository, ids, OPTIONS);
+
+    const result = await service.execute({ at: NOON, batchSize: 10 });
+
+    assert.equal(result.followUps, 0);
+  });
+
+  it("не тратит суточный потолок первых сообщений", async () => {
+    // Потолок исчерпан, но разговор уже начат: про разбор пишем, новое приветствие ждёт.
+    const repository = new Greetings(
+      [greeting({ lookups: { telegram: "found" }, conversations: { telegram: TG_CHAT } })],
+      { telegram: 50 },
+      true,
+      [{ ...due, channel: "telegram" }]
+    );
+    const service = new GreetRegistrationsBatchService(repository, ids, OPTIONS);
+
+    const result = await service.execute({ at: NOON, batchSize: 10 });
+
+    assert.equal(result.followUps, 1);
+    assert.equal(result.queued, 0);
+    assert.equal(result.waiting, 1);
   });
 });

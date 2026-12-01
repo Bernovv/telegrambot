@@ -19,6 +19,11 @@ export interface SiteRegistrationRequest {
    * показываем как есть. Пусто — человек пришёл без рекламы, и это тоже ответ.
    */
   readonly attribution?: SiteRegistrationAttribution;
+  /**
+   * Галочка «хочу бесплатный разбор» в форме встречи. Необязательная и на запись не влияет:
+   * по ней после приветствия уходит второе сообщение — про разбор.
+   */
+  readonly razbor?: boolean;
 }
 
 export interface SiteRegistrationAttribution {

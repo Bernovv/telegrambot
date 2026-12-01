@@ -110,6 +110,40 @@ describe("RegisterFromSiteService", () => {
     assert.equal(state.created[0]?.attribution, null);
   });
 
+  it("галочку «хочу разбор» сохраняет и у новой заявки, и у заявки без встречи", async () => {
+    const withEvent = repositoryState();
+    await createService(withEvent.repository, []).execute({
+      name: "Мария",
+      phone: "8 999 123-45-67",
+      consent: true,
+      razbor: true,
+      now: NOW
+    });
+    const withoutEvent = repositoryState({ event: null });
+    await createService(withoutEvent.repository, []).execute({
+      name: "Мария",
+      phone: "8 999 123-45-67",
+      consent: true,
+      razbor: true,
+      now: NOW
+    });
+
+    assert.equal(withEvent.created[0]?.wantsRazbor, true);
+    assert.equal(withoutEvent.recorded[0]?.wantsRazbor, true);
+  });
+
+  it("без галочки разбор не отмечает", async () => {
+    const state = repositoryState();
+    await createService(state.repository, []).execute({
+      name: "Мария",
+      phone: "8 999 123-45-67",
+      consent: true,
+      now: NOW
+    });
+
+    assert.equal(state.created[0]?.wantsRazbor, false);
+  });
+
   it("заводит участника ближайшей встречи и одно событие для организаторов", async () => {
     const state = repositoryState();
     const appended: DomainEvent[] = [];

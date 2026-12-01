@@ -652,12 +652,13 @@ export async function bootstrapWorker(env: NodeJS.ProcessEnv = process.env): Pro
           });
           lastGreetingSweepAt = new Date().toISOString();
 
-          if (result.queued + result.noChannel + result.skipped > 0) {
+          if (result.queued + result.noChannel + result.skipped + result.followUps > 0) {
             logger.info("registration greetings decided", {
               queued: result.queued,
               noChannel: result.noChannel,
               skipped: result.skipped,
-              waiting: result.waiting
+              waiting: result.waiting,
+              followUps: result.followUps
             });
           }
         } catch (error) {

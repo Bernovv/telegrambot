@@ -209,11 +209,13 @@ export class PostgresSiteRegistrationRepository implements SiteRegistrationRepos
       `insert into public.site_registrations (
          id, event_id, participant_id, display_name, phone_e164,
          consent_at, page, status,
-         utm_source, utm_medium, utm_campaign, utm_content, utm_term
+         utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+         wants_razbor
        ) values (
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text,
          $6::timestamptz, $7::text, 'registered',
-         $8::text, $9::text, $10::text, $11::text, $12::text
+         $8::text, $9::text, $10::text, $11::text, $12::text,
+         $13::boolean
        )`,
       [
         input.registrationId,
@@ -227,7 +229,8 @@ export class PostgresSiteRegistrationRepository implements SiteRegistrationRepos
         input.attribution?.utmMedium ?? null,
         input.attribution?.utmCampaign ?? null,
         input.attribution?.utmContent ?? null,
-        input.attribution?.utmTerm ?? null
+        input.attribution?.utmTerm ?? null,
+        input.wantsRazbor
       ]
     );
 
@@ -372,11 +375,13 @@ export class PostgresSiteRegistrationRepository implements SiteRegistrationRepos
       `insert into public.site_registrations (
          id, event_id, participant_id, display_name, phone_e164,
          consent_at, page, status,
-         utm_source, utm_medium, utm_campaign, utm_content, utm_term
+         utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+         wants_razbor
        ) values (
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text,
          $6::timestamptz, $7::text, $8::text,
-         $9::text, $10::text, $11::text, $12::text, $13::text
+         $9::text, $10::text, $11::text, $12::text, $13::text,
+         $14::boolean
        )`,
       [
         input.registrationId,
@@ -391,7 +396,8 @@ export class PostgresSiteRegistrationRepository implements SiteRegistrationRepos
         input.attribution?.utmMedium ?? null,
         input.attribution?.utmCampaign ?? null,
         input.attribution?.utmContent ?? null,
-        input.attribution?.utmTerm ?? null
+        input.attribution?.utmTerm ?? null,
+        input.wantsRazbor
       ]
     );
 
